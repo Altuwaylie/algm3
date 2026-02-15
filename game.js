@@ -33,12 +33,42 @@ function toArabicDigits(num) {
   return String(num).replace(/[0-9]/g, d => map[d]);
 }
 
+/* ========== إعادة تهيئة الحالات ========== */
+
+function resetSingleState() {
+  singleState = {
+    score: 0,
+    questionIndex: 0,
+    totalQuestions: 10,
+    currentQ: generateQuestion(maxSum)
+  };
+  saveSingleToStorage();
+}
+
+function resetVersusState() {
+  versusState = {
+    tugScore: 0,
+    currentQ: generateQuestion(maxSum),
+    canAnswerP1: true,
+    canAnswerP2: true
+  };
+  saveVersusToStorage();
+}
+
 /* ========== تنقل بين الشاشات ========== */
 
 function selectMode(selectedMode) {
   mode = selectedMode;
   document.getElementById('main-menu').classList.add('hidden');
   document.getElementById('level-select').classList.remove('hidden');
+
+  // تصفير الحالة حسب النمط
+  if (mode === 'single') {
+    resetSingleState();
+  } else {
+    resetVersusState();
+    showRotateMessage(); // تنبيه تدوير الشاشة للجماعي
+  }
 }
 
 function goHome() {
@@ -64,7 +94,7 @@ function startGame(levelMax) {
   }
 }
 
-/* ========== توليد سؤال (مع Fisher–Yates) ========== */
+/* ========== توليد سؤال جمع (مع Fisher–Yates) ========== */
 
 function generateQuestion(max) {
   let a, b;
@@ -90,7 +120,7 @@ function generateQuestion(max) {
   }
   options = options.slice(0, 3);
 
-  // خلط Fisher–Yates
+  // خلط Fisher–Yates [web:117][web:119]
   for (let i = options.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [options[i], options[j]] = [options[j], options[i]];
@@ -106,13 +136,7 @@ function loadSingleFromStorage() {
   if (saved) {
     singleState = JSON.parse(saved);
   } else {
-    singleState = {
-      score: 0,
-      questionIndex: 0,
-      totalQuestions: 10,
-      currentQ: generateQuestion(maxSum)
-    };
-    saveSingleToStorage();
+    resetSingleState();
   }
 }
 
@@ -146,9 +170,13 @@ function renderSingle() {
   });
 }
 
+// فردي: عند الخطأ إظهار السؤال + الإجابة مع تأثير واهتزاز من 3 ثواني
 function handleSingleAnswer(chosen, correct, btnEl) {
   const buttons = document.querySelectorAll('#single-options button');
   buttons.forEach(b => b.disabled = true);
+
+  const questionEl = document.getElementById('single-question');
+  const originalText = questionEl.textContent; // مثال "٣ + ٤ = ؟"
 
   if (chosen === correct) {
     singleState.score++;
@@ -158,6 +186,47 @@ function handleSingleAnswer(chosen, correct, btnEl) {
   } else {
     btnEl.classList.add('wrong', 'shake');
     showErrorFlashSingle();
+
+    let errorBox = document.getElementById('single-error-box');
+    if (!errorBox) {
+      errorBox = document.createElement('div');
+      errorBox.id = 'single-error-box';
+      errorBox.style.position = 'fixed';
+      errorBox.style.left = '50%';
+      errorBox.style.top = '20%';
+      errorBox.style.transform = 'translateX(-50%)';
+      errorBox.style.background = '#ffebee';
+      errorBox.style.border = '2px solid #f44336';
+      errorBox.style.borderRadius = '16px';
+      errorBox.style.padding = '10px 16px';
+      errorBox.style.fontSize = '1rem';
+      errorBox.style.zIndex = '9995';
+      errorBox.style.boxShadow = '0 4px 12px rgba(0,0,0,0.2)';
+      errorBox.style.whiteSpace = 'pre-line';
+      document.body.appendChild(errorBox);
+
+      const style = document.createElement('style');
+      style.textContent = `
+        @keyframes errorBoxAnim {
+          0%   { transform: translate(-50%, 0) scale(0.9); }
+          25%  { transform: translate(-50%, -4px) scale(1.05); }
+          50%  { transform: translate(-50%, 0) scale(1); }
+          75%  { transform: translate(-50%, 3px) scale(1.05); }
+          100% { transform: translate(-50%, 0) scale(1); }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+
+    // تحويل "٣ + ٤ = ؟" إلى "٣ + ٤ = ٧"
+    const correctText = originalText.replace('؟', toArabicDigits(correct));
+    errorBox.textContent = correctText;
+    errorBox.style.display = 'block';
+    errorBox.style.animation = 'errorBoxAnim 0.7s ease-out';
+
+    setTimeout(() => {
+      errorBox.style.display = 'none';
+    }, 3000);
   }
 
   saveSingleToStorage();
@@ -172,7 +241,7 @@ function handleSingleAnswer(chosen, correct, btnEl) {
       saveSingleToStorage();
       renderSingle();
     }
-  }, 2000); // ثانيتان بين الأسئلة
+  }, 3000);
 }
 
 /* ========== جماعي (عرضي) ========== */
@@ -182,13 +251,7 @@ function loadVersusFromStorage() {
   if (saved) {
     versusState = JSON.parse(saved);
   } else {
-    versusState = {
-      tugScore: 0,
-      currentQ: generateQuestion(maxSum),
-      canAnswerP1: true,
-      canAnswerP2: true
-    };
-    saveVersusToStorage();
+    resetVersusState();
   }
 }
 
@@ -339,31 +402,19 @@ function stopAllCountdownsAndNextQuestion() {
   }, 2000);
 }
 
-/* بداية جديدة */
+/* بداية جديدة من زر "بداية جديدة" */
 
 function newGame() {
   stopWinConfetti();
   if (mode === 'single') {
-    singleState = {
-      score: 0,
-      questionIndex: 0,
-      totalQuestions: singleState.totalQuestions || 10,
-      currentQ: generateQuestion(maxSum)
-    };
-    saveSingleToStorage();
+    resetSingleState();
     renderSingle();
   } else if (mode === 'versus') {
     if (activeCountdown) {
       clearInterval(activeCountdown);
       activeCountdown = null;
     }
-    versusState = {
-      tugScore: 0,
-      currentQ: generateQuestion(maxSum),
-      canAnswerP1: true,
-      canAnswerP2: true
-    };
-    saveVersusToStorage();
+    resetVersusState();
     renderVersus();
   }
 }
@@ -376,7 +427,7 @@ function newGame() {
   script.src = "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js";
   script.async = true;
   document.head.appendChild(script);
-})(); // [web:98][web:118]
+})(); // [web:98][web:183]
 
 function getOriginForElement(elem) {
   if (!elem) return { x: 0.5, y: 0.5 };
@@ -395,7 +446,12 @@ function fireConfettiAt(where) {
   } else if (where === 'player2') {
     origin = getOriginForElement(document.getElementById('side-right'));
   } else if (where === 'center') {
-    origin = getOriginForElement(document.getElementById('question-bar'));
+    // فردي: من وسط الشاشة، جماعي: من شريط السؤال [web:116][web:183]
+    if (mode === 'single') {
+      origin = { x: 0.5, y: 0.5 };
+    } else {
+      origin = getOriginForElement(document.getElementById('question-bar'));
+    }
   } else {
     origin = { x: 0.5, y: 0.3 };
   }
@@ -416,7 +472,11 @@ function fireConfettiBig(where) {
   } else if (where === 'player2') {
     origin = getOriginForElement(document.getElementById('side-right'));
   } else if (where === 'center') {
-    origin = getOriginForElement(document.getElementById('question-bar'));
+    if (mode === 'single') {
+      origin = { x: 0.5, y: 0.5 };
+    } else {
+      origin = getOriginForElement(document.getElementById('question-bar'));
+    }
   } else {
     origin = { x: 0.5, y: 0.4 };
   }
@@ -577,8 +637,47 @@ function addErrorKeyframesIfNeeded() {
   document.head.appendChild(style);
 }
 
+/* تنبيه تدوير الشاشة للجماعي */
+
+function showRotateMessage() {
+  let overlay = document.getElementById('rotate-overlay');
+  let label;
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'rotate-overlay';
+    overlay.style.position = 'fixed';
+    overlay.style.inset = '0';
+    overlay.style.display = 'flex';
+    overlay.style.alignItems = 'center';
+    overlay.style.justifyContent = 'center';
+    overlay.style.background = 'rgba(0,0,0,0.5)';
+    overlay.style.zIndex = '9996';
+    overlay.style.pointerEvents = 'none';
+
+    label = document.createElement('div');
+    label.id = 'rotate-overlay-label';
+    label.style.background = '#ffffff';
+    label.style.padding = '12px 18px';
+    label.style.borderRadius = '14px';
+    label.style.fontSize = '1.1rem';
+    label.style.whiteSpace = 'pre-line';
+    label.textContent = 'من الأفضل تدوير الشاشة أفقياً\nووضع الجهاز بين اللاعبين 👦👦';
+
+    overlay.appendChild(label);
+    document.body.appendChild(overlay);
+  } else {
+    label = document.getElementById('rotate-overlay-label');
+  }
+
+  overlay.style.display = 'flex';
+
+  setTimeout(() => {
+    overlay.style.display = 'none';
+  }, 5000); // 5 ثواني [web:185]
+}
+
 /* تحميل أولي */
 
 window.onload = () => {
-  // الحالة محفوظة في localStorage بعد التحديث
+  // فقط نتأكد أن الكود جاهز، الحالة الفعلية تُعاد تهيئتها عند selectMode/startGame
 };
